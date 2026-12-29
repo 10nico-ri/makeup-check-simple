@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>システム名</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    /* シンプル版：青みのあるグレーが基調 */
+    :root { --ink: #1F2A33; --steel: #3E5C76; --steel-dark: #2F4A61; --mist: #E6ECF1; --line: #C9D3DC; --bg: #F4F6F8; --muted: #5E6E7C; }
+    body { margin: 0; font-family: "Noto Sans JP", "Hiragino Sans", sans-serif; background: var(--bg); color: var(--ink); }
+    .screen { min-height: 100vh; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; box-sizing: border-box; }
+    .screen.active { display: flex; }
+    h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: 0.04em; }
+    .lead { margin: 0; color: var(--muted); font-size: 14px; }
+    .mark { width: 56px; height: 56px; border-radius: 12px; background: var(--steel); display: grid; place-items: center; }
+    .mark span { width: 26px; height: 32px; border: 3px solid white; border-radius: 50%; display: block; }
+    .btn { width: 100%; max-width: 320px; padding: 15px; font-size: 17px; font-family: inherit; font-weight: 500;
+      border: none; border-radius: 6px; background: var(--steel); color: white; }
+    .btn:active { background: var(--steel-dark); }
+    .btn:disabled { background: #B7C3CE; }
+    .btn.sub { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+
+    /* ②③ カメラ画面 */
+    .camera-box { position: relative; width: 100%; max-width: 360px; aspect-ratio: 3 / 4; background: #222; overflow: hidden; }
+    .camera-box video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    .guide { position: absolute; top: 50%; left: 50%; width: 60%; height: 55%; transform: translate(-50%, -55%);
+      border: 3px dashed rgba(255, 255, 255, 0.85); border-radius: 50%; transition: border-color 0.2s; }
+    .guide.ok { border: 4px solid #4cd964; }
+    .camera-msg { font-size: 15px; font-weight: bold; margin: 0; min-height: 1.5em; text-align: center; }
+    .camera-msg.ok { color: #2e9e4a; }
+    .debug { font-size: 11px; color: #999; margin: 0; font-family: monospace; }
+    .version { font-size: 12px; margin: 0; opacity: 0.6; }
+
+    /* ⑤ 結果画面 */
+    .result-top { display: flex; gap: 16px; align-items: center; width: 100%; max-width: 360px; }
+    .result-top img { width: 45%; transform: scaleX(-1); }
+    .score-box { flex: 1; text-align: center; }
+    .score-box p { margin: 0; }
+    .score { font-size: 48px; font-weight: bold; line-height: 1.2; }
+    .score-note { font-size: 13px; margin-top: 4px !important; }
+    .parts { width: 100%; max-width: 360px; padding: 6px 14px; box-sizing: border-box; }
+    .part { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+    .part-imgs { display: flex; gap: 6px; width: 140px; flex-shrink: 0; justify-content: center; }
+    .thumb { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; }
+    .thumb-box { width: 64px; height: 46px; overflow: hidden; }
+    .thumb.wide .thumb-box { width: 134px; }
+    .thumb-box canvas { width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); display: block; }
+    .part-text { display: flex; flex-direction: column; font-size: 14px; }
+    .pct { font-weight: bold; margin-left: 4px; }
+    .part-note { font-size: 12px; }
+    .advice { width: 100%; max-width: 360px; padding: 12px 14px; box-sizing: border-box; font-size: 14px; line-height: 1.6;
+      display: flex; gap: 10px; align-items: flex-start; }
+    .advice:empty { display: none; }
+    .advice b { display: block; margin-bottom: 4px; }
+    .model-note { font-size: 11px; margin: 0; max-width: 360px; text-align: center; opacity: 0.7; }
+
+    .camera-box { border-radius: 8px; }
+    .camera-msg { color: var(--ink); }
+
+    /* ④ ローディング：細いバーとくるくる */
+    .spinner { width: 36px; height: 36px; border: 3px solid var(--line); border-top-color: var(--steel); border-radius: 50%; animation: spin 0.9s linear infinite; }
+    .track { width: 100%; max-width: 280px; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+    .track span { display: block; height: 100%; width: 0; background: var(--steel); animation: fill 2s linear forwards; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes fill { from { width: 0; } to { width: 100%; } }
+
+    .result-top img { border-radius: 6px; }
+    .parts { background: white; border: 1px solid var(--line); border-radius: 8px; }
+    .part { border-bottom: 1px solid var(--mist); }
+    .part:last-child { border-bottom: none; }
+    .thumb { color: var(--muted); }
+    .thumb-box { background: var(--mist); border-radius: 4px; }
+    .part-note, .score-note { color: var(--muted); }
+    .score { color: var(--steel-dark); }
+    .advice { background: var(--mist); border-left: 4px solid var(--steel); border-radius: 4px; }
+    .advice-icon { display: none; }
+    @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+  </style>
+</head>
+<body>
+
+  <!-- ① ホーム画面 -->
+  <section class="screen active" id="home">
+    <div class="mark"><span></span></div>
+    <h1>システム名</h1>
+    <p class="lead">メイクの気づかれやすさをチェックします</p>
+    <button class="btn" id="startBtn">写真を撮る</button>
+    <p class="version">ver.9（シンプル版）</p>
+  </section>
+
+  <!-- ②③ カメラ画面（顔の位置合わせつき） -->
+  <section class="screen" id="camera">
+    <div class="camera-box">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="guide" id="guide"></div>
+    </div>
+    <p class="camera-msg" id="cameraMsg">カメラを起動しています…</p>
+    <p class="debug" id="debug"></p>
+    <button class="btn" id="shutterBtn" disabled>撮影する</button>
+    <button class="btn sub" id="cancelBtn">やめる</button>
+  </section>
+
+  <!-- ④ ローディング画面 -->
+  <section class="screen" id="loading">
+    <div class="spinner"></div>
+    <div class="track"><span></span></div>
+    <p>判定中…</p>
+  </section>
+
+  <!-- ⑤ 結果画面 -->
+  <section class="screen" id="result">
+    <div class="result-top">
+      <img id="photo" alt="撮った写真">
+      <div class="score-box">
+        <p>バレ度</p>
+        <p class="score" id="score">--%</p>
+        <p class="score-note" id="scoreNote"></p>
+      </div>
+    </div>
+    <div class="parts">
+      <div class="part">
+        <div class="part-imgs" id="skinImgs"></div>
+        <div class="part-text"><b>肌 <span class="pct" id="skinPct"></span></b><span class="part-note" id="skinNote"></span></div>
+      </div>
+      <div class="part">
+        <div class="part-imgs" id="lipImgs"></div>
+        <div class="part-text"><b>唇 <span class="pct" id="lipPct"></span></b><span class="part-note" id="lipNote"></span></div>
+      </div>
+      <div class="part">
+        <div class="part-imgs" id="browImgs"></div>
+        <div class="part-text"><b>眉 <span class="pct" id="browPct"></span></b><span class="part-note" id="browNote"></span></div>
+      </div>
+      <div class="part">
+        <div class="part-imgs" id="eyeImgs"></div>
+        <div class="part-text"><b>涙袋 <span class="pct" id="eyePct"></span></b><span class="part-note" id="eyeNote"></span></div>
+      </div>
+    </div>
+    <div class="advice" id="advice"></div>
+    <p class="model-note" id="modelNote"></p>
+    <button class="btn" id="backBtn">ホームに戻る</button>
+  </section>
+
+  <!-- 撮影した写真を一時的に描く場所（画面には出さない） -->
+  <canvas id="canvas" hidden></canvas>
+
+  <!-- type="module" にすると、MediaPipeを読み込めるようになる -->
+  <script type="module">
+    import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs";
+
+    console.log("スクリプトの読み込みOK");
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const photo = document.getElementById("photo");
+    const guide = document.getElementById("guide");
+    const cameraMsg = document.getElementById("cameraMsg");
+    const shutterBtn = document.getElementById("shutterBtn");
+    const debug = document.getElementById("debug");
+    const cameraBox = document.querySelector(".camera-box");
+    const SHOW_DEBUG = true; // 調整が終わったら false にすると数字が消える
+
+    let stream = null;          // カメラの映像
+    let faceLandmarker = null;  // MediaPipeの顔検出
+    let looping = false;        // 位置チェックをくり返しているか
+    let lastVideoTime = -1;
+    let okFrames = 0;           // 位置がOKな状態が何コマ続いたか
+    let lastLandmarks = null;   // 最後に見つかった顔の点（あとで判定に使う）
+    let modelFailed = false;
+
+    // 指定した画面だけを表示する
+    function showScreen(id) {
+      document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
+      document.getElementById(id).classList.add("active");
+    }
+
+    // メッセージを出す（ok が true なら緑）
+    function setMsg(text, ok) {
+      cameraMsg.textContent = text;
+      cameraMsg.classList.toggle("ok", !!ok);
+      guide.classList.toggle("ok", !!ok);
+    }
+
+    // MediaPipeの顔検出を準備する（最初の1回だけ）
+    async function loadFaceLandmarker() {
+      if (faceLandmarker || modelFailed) return;
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"
+        );
+        const options = {
+          baseOptions: {
+            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+            delegate: "GPU"
+          },
+          runningMode: "VIDEO",
+          numFaces: 1
+        };
+        try {
+          faceLandmarker = await FaceLandmarker.createFromOptions(vision, options);
+        } catch (e) {
+          // GPUが使えない端末では、CPUでやり直す
+          options.baseOptions.delegate = "CPU";
+          faceLandmarker = await FaceLandmarker.createFromOptions(vision, options);
+        }
+        console.log("顔検出の準備OK");
+      } catch (err) {
+        modelFailed = true;
+        console.log(err);
+      }
+    }
+
+    // カメラを起動する
+    async function startCamera() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setMsg("このブラウザではカメラを使えません。");
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user" }, // スマホでは内カメラ
+          audio: false
+        });
+        video.srcObject = stream;
+      } catch (err) {
+        setMsg("カメラを使えませんでした（" + err.name + "）。カメラの使用を許可してください。");
+        console.log(err);
+        return;
+      }
+
+      setMsg("顔を検出する準備をしています…");
+      await loadFaceLandmarker();
+      if (!stream) return; // 準備中に「やめる」が押された
+
+      if (modelFailed) {
+        // 顔検出が使えないときは、位置チェックなしで撮影できるようにする
+        setMsg("顔の位置チェックが使えないため、点線に合わせて撮影してください");
+        shutterBtn.disabled = false;
+        return;
+      }
+      looping = true;
+      okFrames = 0;
+      requestAnimationFrame(checkLoop);
+    }
+
+    // カメラを止める
+    function stopCamera() {
+      looping = false;
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+      }
+      shutterBtn.disabled = true;
+      setMsg("");
+      debug.textContent = "";
+    }
+
+    // 顔の位置をくり返しチェックする
+    function checkLoop() {
+      if (!looping) return;
+      if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+        lastVideoTime = video.currentTime;
+        const result = faceLandmarker.detectForVideo(video, performance.now());
+        const message = judgePosition(result);
+        const ok = message === "OK";
+        okFrames = ok ? okFrames + 1 : 0;
+
+        if (okFrames >= 8) {
+          setMsg("OK！そのまま「撮影する」を押してください", true);
+          shutterBtn.disabled = false;
+        } else {
+          setMsg(ok ? "そのまま動かないでください…" : message);
+          shutterBtn.disabled = true;
+        }
+      }
+      requestAnimationFrame(checkLoop);
+    }
+
+    // カメラの映像の位置（0〜1）を、画面の枠の中の位置（0〜1）に変換する
+    // （映像は枠いっぱいに拡大して、はみ出た部分が切れているため）
+    function toBox(pt) {
+      const vw = video.videoWidth, vh = video.videoHeight;
+      const bw = cameraBox.clientWidth, bh = cameraBox.clientHeight;
+      const scale = Math.max(bw / vw, bh / vh);
+      const dw = vw * scale, dh = vh * scale;
+      return {
+        x: (pt.x * dw - (dw - bw) / 2) / bw,
+        y: (pt.y * dh - (dh - bh) / 2) / bh
+      };
+    }
+
+    // 顔の位置・大きさ・向きを判定して、メッセージを返す（OKなら "OK"）
+    function judgePosition(result) {
+      if (!result.faceLandmarks || result.faceLandmarks.length === 0) {
+        lastLandmarks = null;
+        if (SHOW_DEBUG) debug.textContent = "顔なし";
+        return "顔が見つかりません。点線の中に顔を入れてください";
+      }
+      const p = result.faceLandmarks[0]; // 顔の478個の点（0〜1の割合で表された位置）
+      lastLandmarks = p;
+
+      // 顔を囲む四角（画面の枠の中での位置）
+      let minX = 1, maxX = 0, minY = 1, maxY = 0;
+      for (const raw of p) {
+        const pt = toBox(raw);
+        minX = Math.min(minX, pt.x); maxX = Math.max(maxX, pt.x);
+        minY = Math.min(minY, pt.y); maxY = Math.max(maxY, pt.y);
+      }
+      const faceH = maxY - minY;          // 顔の高さ（枠の高さに対する割合）
+      const centerX = (minX + maxX) / 2;  // 顔の真ん中
+      const centerY = (minY + maxY) / 2;
+
+      // 傾き（両目の外側を結んだ線が水平か）
+      const eyeR = p[33], eyeL = p[263];
+      const tilt = Math.atan2(eyeL.y - eyeR.y, eyeL.x - eyeR.x) * 180 / Math.PI;
+
+      // 向き（鼻が顔の左右の真ん中にあるか）
+      const cheekR = p[234], cheekL = p[454], nose = p[1];
+      const faceW = Math.abs(cheekL.x - cheekR.x);
+      const turn = (nose.x - (cheekL.x + cheekR.x) / 2) / faceW;
+
+      if (SHOW_DEBUG) {
+        debug.textContent = `高さ${faceH.toFixed(2)} 横${centerX.toFixed(2)} 縦${centerY.toFixed(2)} 傾き${tilt.toFixed(0)} 向き${turn.toFixed(2)}`;
+      }
+
+      // 1. 大きさ（点線の楕円の高さは枠の0.55）
+      if (faceH < 0.30) return "もう少し近づいてください";
+      if (faceH > 0.62) return "もう少し離れてください";
+
+      // 2. 位置（楕円の中心は 横0.5・縦0.47 あたり）
+      if (Math.abs(centerX - 0.5) > 0.10) return "顔を左右の真ん中に合わせてください";
+      if (centerY < 0.35) return "顔をもう少し下にずらしてください";
+      if (centerY > 0.60) return "顔をもう少し上にずらしてください";
+
+      // 3. 傾き
+      if (Math.abs(tilt) > 10) return "顔をまっすぐにしてください（首をかしげない）";
+
+      // 4. 向き
+      if (Math.abs(turn) > 0.12) return "正面を向いてください";
+
+      return "OK";
+    }
+
+    // ---------- 肌・唇・眉・涙袋の切り出しと判定 ----------
+    // MediaPipeの点の番号（顔のどこの点か）。学習に使ったPythonのコードと同じ番号
+    const LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
+    const BROW_R = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46];
+    const BROW_L = [300, 293, 334, 296, 336, 285, 295, 282, 283, 276];
+    const UNDER_R = [33, 7, 163, 144, 145, 153, 154, 155, 133, 244, 233, 232, 231, 230, 229, 228, 31, 226];   // 涙袋（下まぶた〜その下）
+    const UNDER_L = [263, 249, 390, 373, 374, 380, 381, 382, 362, 464, 453, 452, 451, 450, 449, 448, 261, 446];
+    const CHEEK_R = 50, CHEEK_L = 280;
+
+    // 判定モデル（Pythonで学習して model.json に書き出したもの）
+    let MODEL = null;
+    fetch("model.json?t=" + Date.now())
+      .then((r) => r.json())
+      .then((m) => { MODEL = m; console.log("判定モデルの読み込みOK", m.version); })
+      .catch((e) => console.log("判定モデルを読み込めませんでした", e));
+
+    // 今回の予備実験では、眉と涙袋は段階を上げても「あり」の割合が増えなかったので、
+    // 学習モデルは使わず、実験で出た割合（メイクなしの画像と同じくらい）をそのまま表示する
+    const FIXED = { brow: 0.16, eye: 0.22 };
+
+    // RGB（0〜255）を、人の見え方に近い色の数値 L*a*b* に変える（Pythonと同じ式）
+    function toLab(r, g, b) {
+      const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+      const R = lin(r), G = lin(g), B = lin(b);
+      const X = (0.4124564 * R + 0.3575761 * G + 0.1804375 * B) / 0.95047;
+      const Y = (0.2126729 * R + 0.7151522 * G + 0.0721750 * B);
+      const Z = (0.0193339 * R + 0.1191920 * G + 0.9503041 * B) / 1.08883;
+      const f = (t) => (t > Math.pow(6 / 29, 3) ? Math.cbrt(t) : t / (3 * Math.pow(6 / 29, 2)) + 4 / 29);
+      const fx = f(X), fy = f(Y), fz = f(Z);
+      return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+    }
+
+    // 点で囲んだ部分（または円）の形を、キャンバスの上でなぞる
+    function tracePath(c, lm, shape, ox, oy) {
+      const W = canvas.width, H = canvas.height;
+      c.beginPath();
+      if (shape.circle !== undefined) {
+        const p = lm[shape.circle];
+        c.arc(p.x * W - ox, p.y * H - oy, shape.r, 0, Math.PI * 2);
+      } else {
+        shape.ids.forEach((i, k) => {
+          const x = lm[i].x * W - ox, y = lm[i].y * H - oy;
+          k === 0 ? c.moveTo(x, y) : c.lineTo(x, y);
+        });
+        c.closePath();
+      }
+    }
+
+    // 部分を切り出して、表示用の画像と、色の数値（L*a*b*）の一覧を返す
+    // shapes: 合わせて切り出す形のリスト / cut: 切り抜いた中から除く形（使うときだけ）
+    function cropRegion(lm, shapes, cut) {
+      const W = canvas.width, H = canvas.height;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const sh of shapes) {
+        const pts = sh.circle !== undefined
+          ? [{ x: lm[sh.circle].x * W - sh.r, y: lm[sh.circle].y * H - sh.r }, { x: lm[sh.circle].x * W + sh.r, y: lm[sh.circle].y * H + sh.r }]
+          : sh.ids.map((i) => ({ x: lm[i].x * W, y: lm[i].y * H }));
+        for (const q of pts) { minX = Math.min(minX, q.x); minY = Math.min(minY, q.y); maxX = Math.max(maxX, q.x); maxY = Math.max(maxY, q.y); }
+      }
+      const bx = Math.floor(minX), by = Math.floor(minY);
+      const bw = Math.max(1, Math.ceil(maxX - minX)), bh = Math.max(1, Math.ceil(maxY - minY));
+      const out = document.createElement("canvas");
+      out.width = bw; out.height = bh;
+      const c = out.getContext("2d");
+      for (const sh of shapes) {
+        c.save(); tracePath(c, lm, sh, bx, by); c.clip(); c.drawImage(canvas, -bx, -by); c.restore();
+      }
+      if (cut) {
+        c.globalCompositeOperation = "destination-out";
+        for (const sh of cut) { tracePath(c, lm, sh, bx, by); c.fill(); }
+        c.globalCompositeOperation = "source-over";
+      }
+      const data = c.getImageData(0, 0, bw, bh).data;
+      const labs = [];
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] > 127) labs.push(toLab(data[i], data[i + 1], data[i + 2]));
+      }
+      return { canvas: out, labs };
+    }
+
+    // 色の数値の一覧から、平均・ばらつき・暗いほう10%の値を出す
+    function stats(labs) {
+      const n = labs.length || 1;
+      const mean = [0, 1, 2].map((k) => labs.reduce((t, v) => t + v[k], 0) / n);
+      const sd = Math.sqrt(labs.reduce((t, v) => t + (v[0] - mean[0]) ** 2, 0) / n);
+      const Ls = labs.map((v) => v[0]).sort((a, b) => a - b);
+      const p10 = Ls.length ? Ls[Math.floor(0.1 * (Ls.length - 1))] : 0;
+      return { L: mean[0], a: mean[1], b: mean[2], Lsd: sd, L10: p10 };
+    }
+
+    // 特徴量からモデルで確率（0〜1）を出す
+    function predict(model, feat) {
+      let z = model.intercept;
+      model.features.forEach((name, k) => {
+        z += model.coef[k] * (feat[name] - model.mean[k]) / model.scale[k];
+      });
+      return 1 / (1 + Math.exp(-z));
+    }
+
+    function addThumb(box, canvasEl, label, wide) {
+      const t = document.createElement("div");
+      t.className = "thumb" + (wide ? " wide" : "");
+      const b = document.createElement("div");
+      b.className = "thumb-box";
+      b.appendChild(canvasEl);
+      const cap = document.createElement("span");
+      cap.textContent = label;
+      t.appendChild(b);
+      t.appendChild(cap);
+      box.appendChild(t);
+    }
+
+    function level(p) {
+      if (p >= 0.5) return "気づかれやすい";
+      if (p >= 0.3) return "やや気づかれるかも";
+      return "気づかれにくい";
+    }
+
+    const ADVICE = {
+      skin: "肌の色が明るく・均一に見えると気づかれやすくなります。ファンデーションは自分の肌より明るすぎない色を選び、薄く重ねてみましょう。",
+      lip: "唇の色が鮮やかだと気づかれやすくなります。色つきリップは控えめな色にするか、ティッシュで軽くおさえてみましょう。",
+      brow: "眉は今回の実験では気づかれにくい部位でした。",
+      eye: "涙袋は今回の実験では気づかれにくい部位でした。"
+    };
+
+    // 結果画面に、切り出した部分と判定結果を並べる
+    function showParts(lm) {
+      const ids = ["skin", "lip", "brow", "eye"];
+      ids.forEach((k) => { document.getElementById(k + "Imgs").innerHTML = ""; document.getElementById(k + "Pct").textContent = ""; });
+      document.getElementById("advice").innerHTML = "";
+      if (!lm) {
+        document.getElementById("score").textContent = "--%";
+        document.getElementById("scoreNote").textContent = "顔が見つかりませんでした";
+        return;
+      }
+      const W = canvas.width;
+      const faceW = Math.abs(lm[454].x - lm[234].x) * W; // 顔の横幅（ピクセル）
+      const r = faceW * 0.075; // ほおの円の半径（学習と同じ）
+
+      const cheekR = cropRegion(lm, [{ circle: CHEEK_R, r }]);
+      const cheekL = cropRegion(lm, [{ circle: CHEEK_L, r }]);
+      const browR = cropRegion(lm, [{ ids: BROW_R }]);
+      const browL = cropRegion(lm, [{ ids: BROW_L }]);
+      const undR = cropRegion(lm, [{ ids: UNDER_R }]);
+      const undL = cropRegion(lm, [{ ids: UNDER_L }]);
+      const lip = cropRegion(lm, [{ ids: LIPS }]);
+
+      // 写真は鏡のように表示しているので、画面の左に「左」、右に「右」が来るように並べる
+      addThumb(document.getElementById("skinImgs"), cheekL.canvas, "左頬");
+      addThumb(document.getElementById("skinImgs"), cheekR.canvas, "右頬");
+      addThumb(document.getElementById("lipImgs"), lip.canvas, "唇", true);
+      addThumb(document.getElementById("browImgs"), browL.canvas, "左眉");
+      addThumb(document.getElementById("browImgs"), browR.canvas, "右眉");
+      addThumb(document.getElementById("eyeImgs"), undL.canvas, "左涙袋");
+      addThumb(document.getElementById("eyeImgs"), undR.canvas, "右涙袋");
+
+      // 特徴量（学習のときと同じ計算）
+      const ch = stats(cheekR.labs.concat(cheekL.labs));
+      const li = stats(lip.labs);
+      const br = stats(browR.labs.concat(browL.labs));
+      const ud = stats(undR.labs.concat(undL.labs));
+      const feat = {
+        cheek_L: ch.L, cheek_a: ch.a, cheek_b: ch.b, cheek_Lsd: ch.Lsd,
+        lip_da: li.a - ch.a, lip_dL: li.L - ch.L, lip_C: Math.hypot(li.a, li.b),
+        brow_dL: ch.L - br.L, brow_Lsd: br.Lsd,
+        under_dL: ch.L - ud.L, under_dL10: ch.L - ud.L10, under_Lsd: ud.Lsd
+      };
+      console.log("特徴量", feat);
+
+      if (!MODEL) {
+        document.getElementById("score").textContent = "--%";
+        document.getElementById("scoreNote").textContent = "判定モデルを読み込めませんでした";
+        return;
+      }
+      const p = {
+        whole: predict(MODEL.models.whole, feat),
+        skin: predict(MODEL.models.tone, feat),
+        lip: predict(MODEL.models.lip, feat),
+        brow: FIXED.brow,
+        eye: FIXED.eye
+      };
+      const pct = (x) => Math.round(x * 100) + "%";
+      document.getElementById("score").textContent = pct(p.whole);
+      document.getElementById("scoreNote").textContent = level(p.whole);
+      ids.forEach((k) => {
+        document.getElementById(k + "Pct").textContent = pct(p[k]);
+        document.getElementById(k + "Note").textContent = level(p[k]) + (k === "brow" || k === "eye" ? "（実験の結果）" : "");
+      });
+
+      // ワンポイントアドバイス：一番気づかれやすい部位について
+      const worst = ["skin", "lip"].sort((a, b) => p[b] - p[a])[0];
+      const adv = document.getElementById("advice");
+      const good = p.whole < 0.3 && p[worst] < 0.3;
+      adv.className = "advice" + (good ? " good" : "");
+      if (good) {
+        adv.innerHTML = '<span class="advice-icon"></span><div><b>よくできてたね！</b>今のメイクは、他の人に気づかれにくい仕上がりです。</div>';
+      } else {
+        const name = { skin: "肌", lip: "唇" }[worst];
+        adv.innerHTML = '<span class="advice-icon"></span><div><b>ワンポイントアドバイス（' + name + '）</b>' + ADVICE[worst] + "</div>";
+      }
+      document.getElementById("modelNote").textContent =
+        "判定は予備実験（" + MODEL.trained_on + "）のデータによる暫定版です。";
+    }
+
+    // ① 「写真を撮る」→ ② カメラ画面
+    document.getElementById("startBtn").addEventListener("click", () => {
+      showScreen("camera");
+      startCamera();
+    });
+
+    // ② 「撮影する」→ 写真を保存 → ④ 判定中 → ⑤ 結果
+    shutterBtn.addEventListener("click", () => {
+      if (!stream) return;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0); // 判定に使うので、反転させずにそのまま保存
+      photo.src = canvas.toDataURL("image/jpeg");
+      const landmarksAtShot = lastLandmarks; // 撮った瞬間の顔の点
+      stopCamera();
+      showParts(landmarksAtShot);
+
+      showScreen("loading");
+      setTimeout(() => {
+        showScreen("result");
+      }, 2000);
+    });
+
+    // ② 「やめる」→ ① ホーム
+    document.getElementById("cancelBtn").addEventListener("click", () => {
+      stopCamera();
+      showScreen("home");
+    });
+
+    // ⑤ 「ホームに戻る」
+    document.getElementById("backBtn").addEventListener("click", () => {
+      showScreen("home");
+    });
+  </script>
+
+</body>
+</html>
